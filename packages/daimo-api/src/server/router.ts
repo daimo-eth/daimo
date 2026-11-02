@@ -17,14 +17,14 @@ import {
 } from "@daimo/common";
 import { SpanStatusCode } from "@opentelemetry/api";
 import { TRPCError } from "@trpc/server";
-import { getAddress, hashMessage, hexToNumber } from "viem";
+import { Address, getAddress, hashMessage, hexToNumber } from "viem";
 import { z } from "zod";
 
 import { PushNotifier } from "./pushNotifier";
 import { Telemetry, zUserAction } from "./telemetry";
 import { TokenRegistry } from "./tokenRegistry";
 import { trpcT } from "./trpc";
-import { assertNoFastCctpCalls } from "../api/assertNoFastCctpCalls";
+import { assertSponsorableOp } from "../api/assertSponsorableOp";
 import { claimEphemeralNoteSponsored } from "../api/claimEphemeralNoteSponsored";
 import { createRequestSponsored } from "../api/createRequestSponsored";
 import { deployWallet } from "../api/deployWallet";
@@ -58,7 +58,7 @@ import { RequestIndexer } from "../contract/requestIndexer";
 import { DB } from "../db/db";
 import { ExternalApiCache } from "../db/externalApiCache";
 import { IndexWatcher } from "../db/indexWatcher";
-import { getEnvApi } from "../env";
+import { chainConfig, getEnvApi } from "../env";
 import {
   ShouldFastFinishResponse,
   landlineDeposit,
@@ -101,6 +101,9 @@ export function createRouter(
   extApiCache: ExternalApiCache,
   tokenReg: TokenRegistry
 ) {
+  const isDaimoAccount = (addr: Address) =>
+    nameReg.resolveDaimoNameForAddr(addr) != null;
+
   // Log API calls to Honeycomb. Track performance, investigate errors.
   const trpcReqsInFlight = [] as string[];
 
@@ -443,7 +446,7 @@ export function createRouter(
       .input(z.object({ op: zUserOpHex }))
       .mutation(async (opts) => {
         const { op } = opts.input;
-        assertNoFastCctpCalls(op.callData);
+        assertSponsorableOp(op, isDaimoAccount, chainConfig);
         const span = opts.ctx.span!;
         const senderName = nameReg.resolveDaimoNameForAddr(op.sender);
         const h = hexToNumber;
@@ -473,7 +476,7 @@ export function createRouter(
       .input(z.object({ op: zUserOpHex, memo: z.string().optional() }))
       .mutation(async (opts) => {
         const { op, memo } = opts.input;
-        assertNoFastCctpCalls(op.callData);
+        assertSponsorableOp(op, isDaimoAccount, chainConfig);
         return sendUserOpV2(
           op,
           memo,
